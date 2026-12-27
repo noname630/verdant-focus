@@ -1,0 +1,9 @@
+<resources>
+    <style name="Theme.VerdantFocus" parent="@android:style/Theme.DeviceDefault.NoActionBar">
+        <item name="android:windowBackground">#06100B</item>
+        <item name="android:statusBarColor">#06100B</item>
+        <item name="android:navigationBarColor">#06100B</item>
+        <item name="android:colorPrimary">#D6B46C</item>
+        <item name="android:colorAccent">#D6B46C</item>
+    </style>
+</resources>

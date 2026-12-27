@@ -1,0 +1,58 @@
+name: Build & Release Verdant Focus Android APK
+
+on:
+  push:
+    branches: [main]
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Build offline Android UI bundle
+        working-directory: android-web
+        run: |
+          npm install
+          npm run build
+
+      - name: Compile & sign Android APK (SDK 35)
+        run: |
+          sed -i 's|SDK="/opt/android-sdk"|SDK="${ANDROID_HOME}"|g' android-app/build-apk.sh
+          sed -i 's|OUT_APK="/home/antigravity/verdant-focus-android.apk"|OUT_APK="${GITHUB_WORKSPACE}/verdant-focus-android.apk"|g' android-app/build-apk.sh
+          chmod +x android-app/build-apk.sh
+          ./android-app/build-apk.sh
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: verdant-focus-android-apk
+          path: verdant-focus-android.apk
+
+      - name: Publish GitHub Release on version tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          gh release create "${TAG}" \
+            verdant-focus-android.apk \
+            --title "Verdant Focus ${TAG} — Offline Android APK" \
+            --notes "Automated build of **Verdant Focus ${TAG}** — 100% offline Android APK (zero third-party servers, direct Google Drive Vault sync, native Mindful Pause & Strict Shield app blocker)."

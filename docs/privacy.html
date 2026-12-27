@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Verdant Focus — Privacy Policy</title>
+    <style>
+      body {
+        margin: 0;
+        padding: 40px 20px;
+        background: #06100b;
+        color: #f4efe4;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        line-height: 1.65;
+      }
+      main {
+        max-width: 720px;
+        margin: 0 auto;
+        background: #102119;
+        border: 1px solid rgba(214, 180, 108, 0.24);
+        border-radius: 18px;
+        padding: 32px;
+      }
+      h1, h2 {
+        font-family: Georgia, serif;
+        color: #ead094;
+      }
+      p, li { color: #d6d4c9; }
+      code {
+        background: rgba(214, 180, 108, 0.14);
+        color: #ead094;
+        padding: 2px 6px;
+        border-radius: 6px;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Verdant Focus — Privacy Policy</h1>
+      <p><strong>Effective Date:</strong> December 27, 2026</p>
+      <h2>1. Offline On-Device Storage</h2>
+      <p>
+        The Verdant Focus Android app stores all focus sessions, streaks, guarded app/site rules,
+        recurring focus blocks, and smart reminders locally on your phone in private internal
+        storage (<code>verdant_vault.json</code>). Zero telemetry, ads, or third-party servers are used.
+      </p>
+      <h2>2. Direct Google Drive Vault</h2>
+      <p>
+        When you choose to connect Google Drive, backups sync directly between your phone and your
+        personal Google Drive (<code>verdant-focus-vault.json</code>) via Android's native Drive file
+        picker or direct OAuth 2.0 PKCE (<code>drive.file</code> scope, in-memory token only).
+      </p>
+      <h2>3. Android Permissions</h2>
+      <ul>
+        <li><strong>Usage Access</strong>: Detects locally when a guarded app opens and tracks daily app limits on-device.</li>
+        <li><strong>Display Over Other Apps</strong>: Displays the Mindful Pause or Strict Shield screen over guarded apps.</li>
+        <li><strong>Notifications &amp; Foreground Service</strong>: Delivers active focus timer status and mindful break/posture/hydration nudges.</li>
+      </ul>
+    </main>
+  </body>
+</html>
