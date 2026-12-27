@@ -27,12 +27,5 @@ Grab the pre-built, security-hardened **`verdant-focus-android.apk`** from **[Gi
 - **OAuth 2.0 PKCE + CSRF State**: Cryptographic `S256` PKCE + constant-time `state` verification + in-memory-only access tokens + 5 MiB vault cap.
 - **Dependencies**: 0 `npm audit` vulnerabilities.
 
-## Building Locally
-```bash
-cd android-web && npm install && npm run build
-cd ../android-app && ./build-apk.sh
-```
-Or open `android-app/` in **Android Studio** to build a signed `.aab` for store distribution.
-
 ## Privacy Policy
 See [PRIVACY.md](./PRIVACY.md) or enable **GitHub Pages** (`Settings → Pages → main / docs`) to host `docs/privacy.html`.
