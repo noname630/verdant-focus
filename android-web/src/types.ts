@@ -83,7 +83,18 @@ export interface NativePermissionsStatus {
   usageAccessGranted: boolean;
   overlayGranted: boolean;
   notificationsGranted: boolean;
+  batteryUnrestricted: boolean;
   guardServiceRunning: boolean;
+}
+
+export interface PersistedTimerState {
+  timerRunning: boolean;
+  timerTitle: string;
+  focusMode: FocusMode;
+  plannedMinutes: number;
+  strictMode: boolean;
+  resistedUrges: number;
+  timerEndsAtMs: number | null;
 }
 
 export interface DriveSyncStatus {

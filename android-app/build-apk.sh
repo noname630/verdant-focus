@@ -22,8 +22,8 @@ echo "2/5 Linking APK manifest, resources, and offline web assets..."
   --java "${BUILD_DIR}/gen" \
   --min-sdk-version 26 \
   --target-sdk-version 35 \
-  --version-code 1 \
-  --version-name "1.0.0" \
+  --version-code 2 \
+  --version-name "1.0.1" \
   -o "${BUILD_DIR}/unaligned.apk" \
   "${BUILD_DIR}/res-compiled/resources.zip"
 
@@ -45,16 +45,19 @@ EOF
 echo "5/5 Aligning and signing APK..."
 "${BT}/zipalign" -f -p 4 "${BUILD_DIR}/unaligned.apk" "${BUILD_DIR}/aligned.apk"
 
-KEYSTORE="${BUILD_DIR}/verdant-debug.keystore"
-keytool -genkeypair -v \
-  -keystore "${KEYSTORE}" \
-  -storepass android \
-  -keypass android \
-  -alias verdantdebug \
-  -keyalg RSA \
-  -keysize 2048 \
-  -validity 10000 \
-  -dname "CN=Verdant Focus,O=Verdant Local,C=IN" >/dev/null 2>&1
+KEYSTORE="${HOME}/.android/verdant-debug.keystore"
+mkdir -p "${HOME}/.android"
+if [ ! -f "${KEYSTORE}" ]; then
+  keytool -genkeypair -v \
+    -keystore "${KEYSTORE}" \
+    -storepass android \
+    -keypass android \
+    -alias verdantdebug \
+    -keyalg RSA \
+    -keysize 2048 \
+    -validity 10000 \
+    -dname "CN=Verdant Focus,O=Verdant Local,C=IN" >/dev/null 2>&1
+fi
 
 "${BT}/apksigner" sign \
   --ks "${KEYSTORE}" \

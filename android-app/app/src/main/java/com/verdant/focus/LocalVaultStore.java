@@ -23,8 +23,27 @@ public class LocalVaultStore {
         return new File(context.getFilesDir(), "verdant_vault.json");
     }
 
+    private File getTimerStateFile() {
+        return new File(context.getFilesDir(), "verdant_timer_state.json");
+    }
+
     public synchronized String loadVaultJson() {
-        File f = getVaultFile();
+        return readSmallFile(getVaultFile());
+    }
+
+    public synchronized boolean saveVaultJson(String json) {
+        return writeSmallFile(getVaultFile(), json);
+    }
+
+    public synchronized String loadTimerStateJson() {
+        return readSmallFile(getTimerStateFile());
+    }
+
+    public synchronized boolean saveTimerStateJson(String json) {
+        return writeSmallFile(getTimerStateFile(), json);
+    }
+
+    private String readSmallFile(File f) {
         if (!f.exists() || f.length() > MAX_VAULT_BYTES) return "";
         try (FileInputStream fis = new FileInputStream(f)) {
             byte[] buf = new byte[(int) f.length()];
@@ -40,12 +59,11 @@ public class LocalVaultStore {
         }
     }
 
-    public synchronized boolean saveVaultJson(String json) {
+    private boolean writeSmallFile(File dest, String json) {
         if (json == null) return false;
         byte[] bytes = json.getBytes(StandardCharsets.UTF_8);
         if (bytes.length > MAX_VAULT_BYTES) return false;
-        File tmp = new File(context.getFilesDir(), "verdant_vault.json.tmp");
-        File dest = getVaultFile();
+        File tmp = new File(context.getFilesDir(), dest.getName() + ".tmp");
         try (FileOutputStream fos = new FileOutputStream(tmp)) {
             fos.write(bytes);
             fos.flush();

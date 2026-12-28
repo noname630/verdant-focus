@@ -14,6 +14,7 @@ import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.PowerManager;
 import android.os.Process;
 import android.provider.Settings;
 import android.webkit.JavascriptInterface;
@@ -53,6 +54,9 @@ public class MainActivity extends Activity {
         FocusGuardService.ensureChannels(this);
         vaultStore = new LocalVaultStore(this);
         driveManager = new GoogleDriveSyncManager(this, vaultStore);
+
+        // Ensure background guard service starts immediately on launch
+        startGuardServiceWithState(null);
 
         webView = new WebView(this);
         webView.setBackgroundColor(Color.parseColor("#06100B"));
@@ -121,6 +125,21 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         emitNativeEvent("permissionsChanged", "{}");
+        emitNativeEvent("stateResumed", "{}");
+    }
+
+    private void startGuardServiceWithState(String activeJson) {
+        Intent i = new Intent(this, FocusGuardService.class);
+        if (activeJson != null && !activeJson.isEmpty()) {
+            i.putExtra(FocusGuardService.EXTRA_STATE_JSON, activeJson);
+        }
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                startForegroundService(i);
+            } else {
+                startService(i);
+            }
+        } catch (Exception ignored) {}
     }
 
     @Override
@@ -217,6 +236,11 @@ public class MainActivity extends Activity {
         return true;
     }
 
+    private boolean isBatteryUnrestricted() {
+        PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+        return pm != null && pm.isIgnoringBatteryOptimizations(getPackageName());
+    }
+
     private static String guessMime(String path) {
         if (path.endsWith(".html")) return "text/html";
         if (path.endsWith(".js")) return "application/javascript";
@@ -239,6 +263,11 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public String loadTimerStateJson() {
+            return vaultStore.loadTimerStateJson();
+        }
+
+        @JavascriptInterface
         public String getPermissionsStatus() {
             try {
                 return new JSONObject()
@@ -246,6 +275,7 @@ public class MainActivity extends Activity {
                     .put("usageAccessGranted", hasUsageAccess())
                     .put("overlayGranted", Settings.canDrawOverlays(MainActivity.this))
                     .put("notificationsGranted", hasNotificationPermission())
+                    .put("batteryUnrestricted", isBatteryUnrestricted())
                     .put("guardServiceRunning", FocusGuardService.isRunning)
                     .toString();
             } catch (Exception e) {
@@ -271,6 +301,22 @@ public class MainActivity extends Activity {
         public void requestNotificationPermission() {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 runOnUiThread(() -> requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTIF_PERM));
+            }
+        }
+
+        @JavascriptInterface
+        public void requestBatteryExemption() {
+            try {
+                Intent i = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS);
+                i.setData(Uri.parse("package:" + getPackageName()));
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(i);
+            } catch (Exception e) {
+                try {
+                    Intent fallback = new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS);
+                    fallback.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    startActivity(fallback);
+                } catch (Exception ignored) {}
             }
         }
 
@@ -302,15 +348,7 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void syncGuardService(String activeJson) {
             if (activeJson == null || activeJson.length() > LocalVaultStore.MAX_VAULT_BYTES) return;
-            Intent i = new Intent(MainActivity.this, FocusGuardService.class);
-            i.putExtra(FocusGuardService.EXTRA_STATE_JSON, activeJson);
-            try {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    startForegroundService(i);
-                } else {
-                    startService(i);
-                }
-            } catch (Exception ignored) {}
+            startGuardServiceWithState(activeJson);
         }
 
         @JavascriptInterface

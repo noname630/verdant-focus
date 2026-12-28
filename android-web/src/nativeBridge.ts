@@ -1,18 +1,22 @@
 import {
   createStarterVault,
   type DriveSyncStatus,
+  type FocusMode,
   type InstalledAppInfo,
   type NativePermissionsStatus,
+  type PersistedTimerState,
   type VerdantVault,
 } from './types';
 
 interface VerdantAndroidInterface {
   loadVaultJson(): string;
   saveVaultJson(json: string): boolean;
+  loadTimerStateJson(): string;
   getPermissionsStatus(): string;
   openUsageAccessSettings(): void;
   openOverlaySettings(): void;
   requestNotificationPermission(): void;
+  requestBatteryExemption(): void;
   getInstalledApps(): string;
   syncGuardService(activeJson: string): void;
   showNativeNotification(title: string, message: string): void;
@@ -40,6 +44,7 @@ declare global {
 }
 
 const LOCAL_BROWSER_FALLBACK_KEY = 'verdant_offline_vault_v1';
+const LOCAL_TIMER_FALLBACK_KEY = 'verdant_offline_timer_v1';
 
 export function isNativeAndroid(): boolean {
   return typeof window !== 'undefined' && Boolean(window.VerdantNative);
@@ -88,6 +93,20 @@ export function saveLocalVault(vault: VerdantVault): boolean {
   }
 }
 
+export function loadPersistedTimerState(): PersistedTimerState | null {
+  try {
+    const raw = window.VerdantNative
+      ? window.VerdantNative.loadTimerStateJson()
+      : window.localStorage.getItem(LOCAL_TIMER_FALLBACK_KEY);
+    if (raw && raw.trim().startsWith('{')) {
+      return JSON.parse(raw) as PersistedTimerState;
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
 export function getPermissionsStatus(): NativePermissionsStatus {
   if (window.VerdantNative) {
     try {
@@ -101,6 +120,7 @@ export function getPermissionsStatus(): NativePermissionsStatus {
     usageAccessGranted: false,
     overlayGranted: false,
     notificationsGranted: false,
+    batteryUnrestricted: false,
     guardServiceRunning: false,
   };
 }
@@ -137,12 +157,29 @@ export function getDriveSyncStatus(): DriveSyncStatus {
 export function syncNativeGuardService(payload: {
   timerRunning: boolean;
   timerTitle: string;
+  focusMode: FocusMode;
+  plannedMinutes: number;
   strictMode: boolean;
+  resistedUrges: number;
   timerEndsAtMs: number | null;
   vault: VerdantVault;
 }): void {
-  if (!window.VerdantNative) return;
   try {
+    if (!window.VerdantNative) {
+      window.localStorage.setItem(
+        LOCAL_TIMER_FALLBACK_KEY,
+        JSON.stringify({
+          timerRunning: payload.timerRunning,
+          timerTitle: payload.timerTitle,
+          focusMode: payload.focusMode,
+          plannedMinutes: payload.plannedMinutes,
+          strictMode: payload.strictMode,
+          resistedUrges: payload.resistedUrges,
+          timerEndsAtMs: payload.timerEndsAtMs,
+        })
+      );
+      return;
+    }
     window.VerdantNative.syncGuardService(JSON.stringify(payload));
   } catch {
     // ignore

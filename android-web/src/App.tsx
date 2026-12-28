@@ -44,6 +44,7 @@ import {
   getPermissionsStatus,
   isNativeAndroid,
   loadLocalVault,
+  loadPersistedTimerState,
   saveLocalVault,
   syncNativeGuardService,
   triggerNativeNotification,
@@ -70,14 +71,43 @@ export function App() {
   const [toast, setToast] = useState<string | null>(null);
   const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState | null>(null);
 
+  // Restore any active wall-clock timer persisted on disk (survives minimizing or swiping app closed)
+  const initialTimer = useMemo(() => loadPersistedTimerState(), []);
+  const initialRunning = Boolean(
+    initialTimer?.timerRunning &&
+      initialTimer.timerEndsAtMs &&
+      initialTimer.timerEndsAtMs > Date.now()
+  );
+
   // Focus timer state
-  const [focusMode, setFocusMode] = useState<FocusMode>('pomodoro');
-  const [customMinutes, setCustomMinutes] = useState(40);
-  const [sessionTitle, setSessionTitle] = useState('Deep focus sprint');
-  const [strictMode, setStrictMode] = useState(vault.profile.strictModeDefault);
-  const [running, setRunning] = useState(false);
-  const [secondsLeft, setSecondsLeft] = useState(25 * 60);
-  const [resistedUrges, setResistedUrges] = useState(0);
+  const [focusMode, setFocusMode] = useState<FocusMode>(initialTimer?.focusMode || 'pomodoro');
+  const [customMinutes, setCustomMinutes] = useState(
+    initialTimer?.focusMode === 'custom' && initialTimer.plannedMinutes
+      ? initialTimer.plannedMinutes
+      : 40
+  );
+  const [sessionTitle, setSessionTitle] = useState(
+    initialTimer?.timerTitle || 'Deep focus sprint'
+  );
+  const [strictMode, setStrictMode] = useState(
+    initialRunning ? Boolean(initialTimer?.strictMode) : vault.profile.strictModeDefault
+  );
+  const [running, setRunning] = useState(initialRunning);
+  const [timerEndsAtMs, setTimerEndsAtMs] = useState<number | null>(
+    initialRunning ? (initialTimer?.timerEndsAtMs ?? null) : null
+  );
+  const [secondsLeft, setSecondsLeft] = useState(() => {
+    if (initialRunning && initialTimer?.timerEndsAtMs) {
+      return Math.max(0, Math.ceil((initialTimer.timerEndsAtMs - Date.now()) / 1000));
+    }
+    const modeInit = initialTimer?.focusMode || 'pomodoro';
+    const minsInit =
+      modeInit === 'pomodoro' ? 25 : modeInit === 'deep_work' ? 50 : initialTimer?.plannedMinutes || 40;
+    return minsInit * 60;
+  });
+  const [resistedUrges, setResistedUrges] = useState(
+    initialRunning ? initialTimer?.resistedUrges || 0 : 0
+  );
   const [holdPct, setHoldPct] = useState(0);
   const holdRef = useRef<number | null>(null);
   const doneRef = useRef(false);
@@ -117,7 +147,37 @@ export function App() {
     });
   }, []);
 
-  // Native event callbacks from Kotlin MainActivity
+  const plannedMins =
+    focusMode === 'pomodoro' ? 25 : focusMode === 'deep_work' ? 50 : Math.max(5, Math.min(180, customMinutes));
+  const totalSecs = plannedMins * 60;
+
+  // Re-sync wall-clock timer & vault from native storage whenever app returns to foreground
+  const refreshFromNativeStorage = useCallback(() => {
+    setPerms(getPermissionsStatus());
+    setDriveStatus(getDriveSyncStatus());
+    setVault(loadLocalVault());
+
+    const persisted = loadPersistedTimerState();
+    if (persisted?.timerRunning && persisted.timerEndsAtMs) {
+      const remaining = Math.max(0, Math.ceil((persisted.timerEndsAtMs - Date.now()) / 1000));
+      if (remaining > 0) {
+        setRunning(true);
+        setTimerEndsAtMs(persisted.timerEndsAtMs);
+        setSecondsLeft(remaining);
+        setStrictMode(Boolean(persisted.strictMode));
+      } else {
+        setRunning(false);
+        setTimerEndsAtMs(null);
+        setSecondsLeft((persisted.plannedMinutes || 25) * 60);
+      }
+    } else if (persisted && !persisted.timerRunning) {
+      // Timer was completed in background by FocusGuardService while minimized/closed
+      setRunning(false);
+      setTimerEndsAtMs(null);
+    }
+  }, []);
+
+  // Native event callbacks from MainActivity
   useEffect(() => {
     window.__verdantOnNativeEvent = (eventName: string, payloadJson: string) => {
       let data: Record<string, unknown> = {};
@@ -129,6 +189,8 @@ export function App() {
 
       if (eventName === 'permissionsChanged') {
         setPerms(getPermissionsStatus());
+      } else if (eventName === 'stateResumed') {
+        refreshFromNativeStorage();
       } else if (eventName === 'driveStatusChanged') {
         const nextStatus = getDriveSyncStatus();
         setDriveStatus(nextStatus);
@@ -154,51 +216,58 @@ export function App() {
       setInstalledApps(getInstalledApps());
     }
 
-    const onFocus = () => {
-      setPerms(getPermissionsStatus());
-      setDriveStatus(getDriveSyncStatus());
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') {
+        refreshFromNativeStorage();
+      }
     };
-    window.addEventListener('focus', onFocus);
+    window.addEventListener('focus', refreshFromNativeStorage);
+    document.addEventListener('visibilitychange', onVisible);
     return () => {
-      window.removeEventListener('focus', onFocus);
+      window.removeEventListener('focus', refreshFromNativeStorage);
+      document.removeEventListener('visibilitychange', onVisible);
       delete window.__verdantOnNativeEvent;
     };
-  }, [notify]);
+  }, [notify, refreshFromNativeStorage]);
 
   // Sync active state with native FocusGuardService whenever vault or timer changes
   useEffect(() => {
     syncNativeGuardService({
       timerRunning: running,
       timerTitle: sessionTitle,
+      focusMode,
+      plannedMinutes: plannedMins,
       strictMode,
-      timerEndsAtMs: running ? Date.now() + secondsLeft * 1000 : null,
+      resistedUrges,
+      timerEndsAtMs: running ? timerEndsAtMs : null,
       vault,
     });
-  }, [running, sessionTitle, strictMode, vault]);
-
-  const plannedMins =
-    focusMode === 'pomodoro' ? 25 : focusMode === 'deep_work' ? 50 : Math.max(5, Math.min(180, customMinutes));
-  const totalSecs = plannedMins * 60;
+  }, [running, sessionTitle, focusMode, plannedMins, strictMode, resistedUrges, timerEndsAtMs, vault]);
 
   useEffect(() => {
-    if (!running) {
+    if (!running && timerEndsAtMs === null) {
       setSecondsLeft(plannedMins * 60);
       doneRef.current = false;
     }
-  }, [plannedMins, running]);
+  }, [plannedMins, running, timerEndsAtMs]);
 
+  // Wall-clock driven tick (never drifts or freezes when minimized!)
   useEffect(() => {
-    if (!running) return;
-    const id = window.setInterval(() => {
-      setSecondsLeft((s) => (s > 1 ? s - 1 : 0));
-    }, 1000);
+    if (!running || !timerEndsAtMs) return;
+    const syncRemaining = () => {
+      const rem = Math.max(0, Math.ceil((timerEndsAtMs - Date.now()) / 1000));
+      setSecondsLeft(rem);
+    };
+    syncRemaining();
+    const id = window.setInterval(syncRemaining, 1000);
     return () => window.clearInterval(id);
-  }, [running]);
+  }, [running, timerEndsAtMs]);
 
   useEffect(() => {
-    if (running && secondsLeft === 0 && !doneRef.current) {
+    if (running && timerEndsAtMs && secondsLeft === 0 && !doneRef.current) {
       doneRef.current = true;
       setRunning(false);
+      setTimerEndsAtMs(null);
       playChime('complete');
       triggerNativeNotification(
         'Verdant Focus Complete',
@@ -225,12 +294,13 @@ export function App() {
       setResistedUrges(0);
       notify(`Saved ${plannedMins}m session to local vault.`);
     }
-  }, [running, secondsLeft, plannedMins, sessionTitle, focusMode, strictMode, resistedUrges, updateVault, notify]);
+  }, [running, timerEndsAtMs, secondsLeft, plannedMins, sessionTitle, focusMode, strictMode, resistedUrges, updateVault, notify]);
 
   const logCurrentSession = () => {
     const elapsed = Math.max(1, Math.round((totalSecs - secondsLeft) / 60));
     const mins = running || secondsLeft < totalSecs ? elapsed : plannedMins;
     setRunning(false);
+    setTimerEndsAtMs(null);
     setSecondsLeft(plannedMins * 60);
     updateVault((prev) => ({
       ...prev,
@@ -264,6 +334,7 @@ export function App() {
         holdRef.current = null;
         setHoldPct(0);
         setRunning(false);
+        setTimerEndsAtMs(null);
         notify('Strict lock released.');
       }
     }, 50);
@@ -538,6 +609,8 @@ export function App() {
                     className="btn btn-gold"
                     onClick={() => {
                       doneRef.current = false;
+                      const secs = secondsLeft > 0 ? secondsLeft : plannedMins * 60;
+                      setTimerEndsAtMs(Date.now() + secs * 1000);
                       setRunning(true);
                       playChime('start');
                     }}
@@ -557,7 +630,17 @@ export function App() {
                     <Unlock size={15} /> {holdPct > 0 ? `${holdPct}%` : 'Hold to Unlock'}
                   </button>
                 ) : (
-                  <button type="button" className="btn btn-outline" onClick={() => setRunning(false)}>
+                  <button
+                    type="button"
+                    className="btn btn-outline"
+                    onClick={() => {
+                      if (timerEndsAtMs) {
+                        setSecondsLeft(Math.max(1, Math.ceil((timerEndsAtMs - Date.now()) / 1000)));
+                      }
+                      setRunning(false);
+                      setTimerEndsAtMs(null);
+                    }}
+                  >
                     <Pause size={16} /> Pause
                   </button>
                 )}
@@ -574,6 +657,7 @@ export function App() {
                   disabled={running && strictMode}
                   onClick={() => {
                     setRunning(false);
+                    setTimerEndsAtMs(null);
                     setSecondsLeft(plannedMins * 60);
                   }}
                 >
@@ -708,6 +792,20 @@ export function App() {
                     onClick={() => window.VerdantNative?.requestNotificationPermission()}
                   >
                     {perms.notificationsGranted ? 'Granted ✓' : 'Allow'}
+                  </button>
+                </div>
+
+                <div className="row">
+                  <div className="row-body">
+                    <div className="row-title">Unrestricted Background (Battery)</div>
+                    <div className="row-sub">Prevents Android from pausing Verdant when minimized or closed.</div>
+                  </div>
+                  <button
+                    type="button"
+                    className={`btn btn-sm ${perms.batteryUnrestricted ? 'btn-ghost' : 'btn-gold'}`}
+                    onClick={() => window.VerdantNative?.requestBatteryExemption()}
+                  >
+                    {perms.batteryUnrestricted ? 'Unrestricted ✓' : 'Allow'}
                   </button>
                 </div>
               </div>
